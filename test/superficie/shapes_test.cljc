@@ -121,3 +121,38 @@
   (testing "no fusing where the fused token would read differently"
     (is (= "if x = nil :\n  1\nend" (core/forms->sup ['(if (= x nil) 1)])))
     (is (str/starts-with? (core/forms->sup ['(if match [a] b)]) "if match :"))))
+
+(deftest spindel-for-binding-pairs
+  (let [context "(ns warehouse (:require [org.replikativ.spindel.core :as sp]))"
+        source "(sp/for [units orders :when (large? units) [carrier rate] offers :let [cents (quote-price units rate)] :while (< cents 700)] [carrier cents])"
+        opts {:context context :width 48}
+        out (core/clj->sup source opts)]
+    (is (str/includes? out (str "sp/for [units orders,\n"
+                                "        :when large?(units),\n"
+                                "        [carrier rate] offers,\n"
+                                "        :let [cents quote-price(units, rate)],\n"
+                                "        :while cents < 700]:")))
+    (is (= (core/clj->forms source)
+           (core/clj->forms (core/sup->clj out opts))))
+    (is (str/includes? (core/clj->sup "(sp/for [x xs :when (odd? x)] x)" opts)
+                       "sp/for [x xs, :when odd?(x)]:"))))
+
+#?(:clj
+   (do
+     (defmacro ^{:superficie/role :for-form} each-row [bindings body]
+       `(for ~bindings ~body))
+
+     (deftest loaded-for-role
+       (let [opts {:context "(require '[superficie.shapes-test :as lib])"}
+             src "(lib/each-row [x xs :when (odd? x)] (inc x))"
+             out (core/clj->sup src opts)]
+         (is (= "lib/each-row [x xs, :when odd?(x)]:\n  inc(x)\nend" out))
+         (is (= (core/clj->forms src) (core/clj->forms (core/sup->clj out opts))))))))
+
+(deftest register-binding-vector
+  (shapes/register-shape! 'other.lib/each [:params :body] {:binding-vector true})
+  (try
+    (let [opts {:context "(require '[other.lib :as lib])"}]
+      (is (str/includes? (core/clj->sup "(lib/each [x xs y ys] [x y])" opts)
+                         "lib/each [x xs, y ys]:")))
+    (finally (shapes/unregister-shape! 'other.lib/each))))

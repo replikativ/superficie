@@ -1035,18 +1035,19 @@
    same form (see superficie.shapes/split-verified)."
   [head args]
   (let [q (or (shapes/resolve-static head) head)
+        opts (shapes/shape-options q)
         outer *dotted-calls*]
     ;; the option applies only if the form prints as a block: the reader
     ;; switches it on when it parses the block, never for call syntax
-    (binding [*dotted-calls* (or outer (boolean (:dotted-calls (shapes/shape-options q))))
-              *match-arms* (or *match-arms* (boolean (:match-arms (shapes/shape-options q))))]
-      (print-shape-block* head args outer (or (shapes/index-fns (shapes/shape-options q)) *index-sym*)))))
+    (binding [*dotted-calls* (or outer (boolean (:dotted-calls opts)))
+              *match-arms* (or *match-arms* (boolean (:match-arms opts)))]
+      (print-shape-block* head args outer (shapes/shape-for q) opts))))
 
 (defn- print-shape-block*
   "Indexing (body-index) applies in the body only: a header is names,
    parameters and types, where `name[x]` would be ambiguous."
-  [head args outer-dotted body-index]
-  (let [shape (shapes/shape-for (or (shapes/resolve-static head) head))
+  [head args outer-dotted shape opts]
+  (let [body-index (or (shapes/index-fns opts) *index-sym*)
         [header body :as split] (when shape (shapes/split-verified shape args))
         head-str (str head)
         ;; print header items left to right, tracking the column so a long
@@ -1062,7 +1063,11 @@
                             (recur (rest items) col' (conj out s)))
                           out)))
         header-strs (binding [*index-sym* nil]
-                      (print-items header (+ (count *indent*) (comments/width head-str) 1)))
+                      (if (and split (= [:params :body] shape)
+                               (:binding-vector opts)
+                               (empty? (forms/strip-internal-meta (meta (first header)))))
+                        [(print-binding-vec (first header) head-str)]
+                        (print-items header (+ (count *indent*) (comments/width head-str) 1))))
         ;; a multi-line docstring goes on its own continuation line, with the rest
         ;; of the header on the next one — Python's hanging indent, deeper than the body
         flat-len (+ (count *indent*) (comments/width head-str) 1

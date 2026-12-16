@@ -72,6 +72,7 @@
     org.replikativ.spindel.core/for      [:params :body]})
 
 ;; Options that change how a shaped block's contents are read and printed.
+;;   :binding-vector  print a [:params :body] header in binding pairs, as in for and loop
 ;;   :dotted-calls  inside the block, `A.b(x)` is the plain call (A.b x) rather
 ;;                  than the Java method call (.b A x). For languages embedded
 ;;                  in Clojure data, like ansatz's Lean-style names
@@ -85,7 +86,8 @@
 ;;                  dispatching aget and aset, so indexing is as polymorphic
 ;;                  as they are.
 (def builtin-options
-  '{raster.core/deftm      {:index {:get aget :set aset}}
+  '{org.replikativ.spindel.core/for {:binding-vector true}
+    raster.core/deftm      {:index {:get aget :set aset}}
     raster.core/ftm        {:index {:get aget :set aset}}
     raster.par/map-void!   {:index {:get aget :set aset}}
     ansatz.core/defn       {:dotted-calls true :match-arms true}
@@ -133,7 +135,7 @@
       (and (map? opts)
            (every? (fn [[k v]]
                      (case k
-                       (:dotted-calls :match-arms) (boolean? v)
+                       (:dotted-calls :match-arms :binding-vector) (boolean? v)
                        :index (or (symbol? v)
                                   (and (map? v) (symbol? (:get v))
                                        (every? #{:get :set} (keys v))
@@ -214,9 +216,15 @@
      [qsym]
      (when-let [ns (find-ns (symbol (namespace qsym)))]
        (when-let [v (.findInternedVar ^clojure.lang.Namespace ns (symbol (name qsym)))]
-         (let [{shape :superficie/shape opts :superficie/shape-options} (meta v)]
-           (when (and (valid-shape? shape) (valid-options? opts))
-             {:shape shape :options opts}))))))
+         (let [{shape :superficie/shape opts :superficie/shape-options
+                role :superficie/role} (meta v)]
+           (cond
+             (and (valid-shape? shape) (valid-options? opts))
+             {:shape shape :options opts}
+
+             ;; The standalone printer doesn't run the REPL's role hook.
+             (= :for-form role)
+             {:shape [:params :body] :options {:binding-vector true}}))))))
 
 (defn- shape-entry
   "{:shape :options} for a fully-qualified symbol from the first source that
